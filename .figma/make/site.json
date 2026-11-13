@@ -1,0 +1,11 @@
+{
+  "title": "Transfer and balance Rm,Part",
+  "description": "Streamline budget allocation and expense management for government agencies with an intuitive web platform designed for efficient fund disbursement.",
+  "robots": {
+    "index": false
+  },
+  "accessibility": {
+    "addBypassLinks": false,
+    "ignoreReducedMotion": false
+  }
+}
