@@ -20,7 +20,7 @@ export default defineConfig({
     strictPort: true,    // 👈 บังคับใช้พอร์ต 3001 เท่านั้น (ถ้าโดนชนจะไม่แอบสลับพอร์ตเอง)
     proxy: {
       '/api': {
-        target: 'http://127.0.0.1:5001',
+        target: 'http://127.0.0.1:5002',
         changeOrigin: true,
       },
     },

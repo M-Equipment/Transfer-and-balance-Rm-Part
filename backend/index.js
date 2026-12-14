@@ -1,6 +1,8 @@
 const express = require('express');
 const mysql = require('mysql2/promise');
 const cors = require('cors');
+const path = require('path');
+const fs = require('fs');
 
 const app = express();
 
@@ -11,7 +13,7 @@ app.use(express.json());
 app.use((req, _res, next) => {
   console.log(`[${new Date().toLocaleTimeString()}] ${req.method} ${req.url}`);
   next();
-});ยท
+});
 
 // Database Connection Pool
 const pool = mysql.createPool({
@@ -625,6 +627,16 @@ app.get('/api/process8/location-info', async (req, res) => {
   }
 });
 
+// เสิร์ฟหน้าเว็บ (frontend/dist) จาก process เดียวกับ API เพื่อใช้ pm2 แค่ตัวเดียว
+const distDir = path.join(__dirname, '..', 'frontend', 'dist');
+if (fs.existsSync(distDir)) {
+  app.use(express.static(distDir));
+  app.use((req, res, next) => {
+    if (req.method !== 'GET' || req.path.startsWith('/api/')) return next();
+    res.sendFile(path.join(distDir, 'index.html'));
+  });
+}
+
 process.on('uncaughtException', (err) => {
   console.error('Uncaught Exception:', err);
 });
@@ -633,7 +645,7 @@ process.on('unhandledRejection', (reason, promise) => {
   console.error('Unhandled Rejection at:', promise, 'reason:', reason);
 });
 
-const PORT = process.env.PORT || 5001;
+const PORT = process.env.PORT || 5002;
 const server = app.listen(PORT, '0.0.0.0', () => {
   console.log(`Backend Server running on port ${PORT} (เข้าถึงได้ทั้ง localhost และ IP เครือข่าย :${PORT})`);
 });
