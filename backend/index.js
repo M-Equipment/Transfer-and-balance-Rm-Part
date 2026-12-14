@@ -11,7 +11,7 @@ app.use(express.json());
 app.use((req, _res, next) => {
   console.log(`[${new Date().toLocaleTimeString()}] ${req.method} ${req.url}`);
   next();
-});
+});ยท
 
 // Database Connection Pool
 const pool = mysql.createPool({
