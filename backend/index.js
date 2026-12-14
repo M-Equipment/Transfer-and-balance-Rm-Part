@@ -8,7 +8,7 @@ app.use(cors());
 app.use(express.json());
 
 // Logger ดู Request ที่เข้ามา
-app.use((req, res, next) => {
+app.use((req, _res, next) => {
   console.log(`[${new Date().toLocaleTimeString()}] ${req.method} ${req.url}`);
   next();
 });
@@ -156,7 +156,7 @@ app.post('/api/login', async (req, res) => {
 });
 
 // 3. GET /api/employees
-app.get('/api/employees', async (req, res) => {
+app.get('/api/employees', async (_req, res) => {
   try {
     const [rows] = await pool.query(`
       SELECT emp_id, emp_name, admin, status, fk_section 
@@ -171,7 +171,7 @@ app.get('/api/employees', async (req, res) => {
 });
 
 // 4. GET /api/sections
-app.get('/api/sections', async (req, res) => {
+app.get('/api/sections', async (_req, res) => {
   try {
     const [rows] = await pool.query('SELECT index_section, name FROM section ORDER BY index_section ASC');
     res.json(rows);
@@ -288,9 +288,8 @@ app.post('/api/internal-lot/withdraw', async (req, res) => {
 
         // 2. Parse Location ที่ต้องการตัดยอด (เช่น "A1-1:10" หรือ "A1-1:10, A3-1:5")
         const deductById = new Map();
-        const locationInput = location || req.body.location;
-        if (locationInput) {
-          const locParts = String(locationInput).split(',').map(s => s.trim()).filter(Boolean);
+        if (location) {
+          const locParts = String(location).split(',').map(s => s.trim()).filter(Boolean);
           locParts.forEach(part => {
             const colonIdx = part.lastIndexOf(':');
             let locName = part;
@@ -339,7 +338,7 @@ app.post('/api/internal-lot/withdraw', async (req, res) => {
           if (remainingWarehouseQty > 0) {
             if (locStr.includes('|')) {
               // รูปแบบ "32,17|32:100,17:100"
-              const [idsPart, pairsPart] = locStr.split('|');
+              const [, pairsPart] = locStr.split('|');
               const pairs = pairsPart ? pairsPart.split(',').map(s => s.trim()).filter(Boolean) : [];
 
               const remainingIds = [];
@@ -367,7 +366,7 @@ app.post('/api/internal-lot/withdraw', async (req, res) => {
 
               newLocationValue = updatedPairs.length > 0 ? `${remainingIds.join(',')}|${updatedPairs.join(',')}` : '';
             } else if (locStr) {
-              newLocationValue = remainingWarehouseQty > 0 ? locStr : '';
+              newLocationValue = locStr;
             }
           } else {
             // หากยอดคงเหลือในคลังเป็น 0 -> เคลียร์ location ใน process8 ให้ว่าง
@@ -561,21 +560,6 @@ app.get('/api/process8/location-info', async (req, res) => {
     const locMap = {};
     locRows.forEach(r => { locMap[String(r.index_location)] = r.name; });
 
-    // ตรวจสอบยอดคงเหลือจริงใน internal_lot สำหรับ batch นี้ เพื่อให้ยอด location ตรงกับคลังเสมอ
-    let realWarehouseQty = null;
-    try {
-      const [lotRows] = await pool.query(
-        'SELECT quantity FROM internal_lot WHERE batch = ? OR CAST(batch AS CHAR) = ?',
-        [cleanBatch, cleanBatch]
-      );
-      if (lotRows.length > 0) {
-        realWarehouseQty = Number(lotRows[0].quantity);
-      }
-    } catch (e) {
-      console.warn('Note on fetching internal_lot quantity:', e.message);
-    }
-
-    let p8TableName = 'process8';
     let rows;
     try {
       const [result] = await pool.query(
@@ -585,7 +569,6 @@ app.get('/api/process8/location-info', async (req, res) => {
       rows = result;
     } catch (tableErr) {
       if (tableErr.code === 'ER_NO_SUCH_TABLE') {
-        p8TableName = 'Process8';
         const [result2] = await pool.query(
           'SELECT * FROM `Process8` WHERE `batch` = ? OR CAST(`batch` AS CHAR) = ?',
           [cleanBatch, cleanBatch]
@@ -599,32 +582,22 @@ app.get('/api/process8/location-info', async (req, res) => {
     // Map index_location -> location name พร้อมตรวจสอบซิงค์ยอดให้ตรงกับคลังจริง
     const mappedRows = [];
     for (const row of rows) {
-      let locStr = String(row.location || '').trim();
+      const locStr = String(row.location || '').trim();
       let location_name = locStr;
 
       if (locStr.includes('|')) {
-        const parts = locStr.split('|');
-        const ids = parts[0].split(',').map(s => s.trim()).filter(Boolean);
-        const qtyPairs = parts[1] ? parts[1].split(',').map(s => s.trim()).filter(Boolean) : [];
+        const [idsPart, pairsPart] = locStr.split('|');
+        const namePart = idsPart.split(',').map(s => s.trim()).map(id => locMap[id] || id).join(',');
 
-        if (locStr.includes('|')) {
-          const newParts = locStr.split('|');
-          const newIds = newParts[0].split(',').map(s => s.trim());
-          const namePart = newIds.map(id => locMap[id] || id).join(',');
+        const namedPairs = (pairsPart ? pairsPart.split(',') : []).map(pair => {
+          const colonIdx = pair.lastIndexOf(':');
+          const id = colonIdx !== -1 ? pair.substring(0, colonIdx).trim() : pair.trim();
+          const q = colonIdx !== -1 ? pair.substring(colonIdx + 1).trim() : undefined;
+          const name = locMap[id] || id;
+          return q !== undefined ? `${name}:${q}` : name;
+        }).join(',');
 
-          const newQtyPairs = newParts[1] ? newParts[1].split(',') : [];
-          const namedPairs = newQtyPairs.map(pair => {
-            const colonIdx = pair.lastIndexOf(':');
-            const id = colonIdx !== -1 ? pair.substring(0, colonIdx).trim() : pair.trim();
-            const q = colonIdx !== -1 ? pair.substring(colonIdx + 1).trim() : undefined;
-            const name = locMap[id] || id;
-            return q !== undefined ? `${name}:${q}` : name;
-          }).join(',');
-
-          location_name = `${namePart}|${namedPairs}`;
-        } else {
-          location_name = locStr;
-        }
+        location_name = `${namePart}|${namedPairs}`;
       } else if (locStr) {
         location_name = locMap[locStr.trim()] || locStr;
       }
